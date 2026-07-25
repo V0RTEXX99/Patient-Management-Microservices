@@ -1,0 +1,130 @@
+services:
+
+  patient-service-db:
+    image: postgres:16
+    container_name: patient-service-db
+    environment:
+      POSTGRES_DB: db
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: Asia/Kolkata
+    ports:
+      - "5000:5432"
+    volumes:
+      - C:/Users/KIIT0001/ALL_DESKTOP_DATA/database_volumes/patient-service-db:/var/lib/postgresql/data
+    networks:
+      - internal
+
+  auth-service-db:
+    image: postgres:16
+    container_name: auth-service-db
+    environment:
+      POSTGRES_DB: db
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: Asia/Kolkata
+    ports:
+      - "5001:5432"
+    volumes:
+      - C:/Users/KIIT0001/ALL_DESKTOP_DATA/database_volumes/auth-service-db:/var/lib/postgresql/data
+    networks:
+      - internal
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: kafka
+    ports:
+      - "9092:9092"
+      - "9094:9094"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    volumes:
+      - C:/Users/KIIT0001/ALL_DESKTOP_DATA/database_volumes/kafka-data:/var/lib/kafka/data
+    networks:
+      - internal
+
+  patient-service:
+    build: ./patient-service
+    image: patient-service:latest
+    container_name: patient-service
+    depends_on:
+      - patient-service-db
+      - billing-service
+      - kafka
+    restart: on-failure
+    environment:
+      TZ: Asia/Kolkata
+      SPRING_DATASOURCE_URL: jdbc:postgresql://patient-service-db:5432/db
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      BILLING_SERVICE_ADDRESS: billing-service
+      BILLING_SERVICE_GRPC_PORT: 9001
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    networks:
+      - internal
+
+  auth-service:
+    build: ./auth-service
+    image: auth-service:latest
+    container_name: auth-service
+    depends_on:
+      - auth-service-db
+    environment:
+      TZ: Asia/Kolkata
+      SPRING_DATASOURCE_URL: jdbc:postgresql://auth-service-db:5432/db
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET_KEY}
+    networks:
+      - internal
+
+  billing-service:
+    build: ./billing-service
+    image: billing-service:latest
+    container_name: billing-service
+    ports:
+      - "4001:4001"
+      - "9001:9001"
+    networks:
+      - internal
+
+  analytics-service:
+    build: ./analytics-service
+    container_name: analytics-service
+    image: analytics-service:latest
+    ports:
+      - "4002:4002"
+    depends_on:
+      - kafka
+    restart: on-failure
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    networks:
+      - internal
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    image: api-gateway:latest
+    depends_on:
+      - patient-service
+      - auth-service
+    ports:
+      - "4004:4004"
+    restart: on-failure
+    environment:
+      AUTH_SERVICE_URL: http://auth-service:4005
+    networks:
+      - internal
+
+networks:
+  internal:
+
